@@ -1,21 +1,17 @@
-import nfl_data_py as nfl
 import pandas as pd
-from datetime import datetime
-
-MAX_AVAILABLE_SEASON = 2024  # nfl_data_py lags; update when new season data is confirmed
+from nfl_api.utils.nflverse import load_weekly_stats, load_schedules, current_nfl_season
 
 
 def get_nfl_stats(player_id, opponent_team_abbr=None, after_season=None):
     """
-    Get NFL player game stats filtered by opponent and season using nfl_data_py
+    Get NFL player game stats filtered by opponent and season using nflverse data
 
     Args:
         player_id: nfl_data_py player ID (gsis_id)
         opponent_team_abbr: Team abbreviation to filter by as OPPONENT (e.g., 'KC', 'MIA')
         after_season: Season year to start from (e.g., 2022)
     """
-    # Cap to the last confirmed available season so we don't 404 on the current year
-    end_season = MAX_AVAILABLE_SEASON
+    end_season = current_nfl_season()
 
     if after_season:
         start_season = min(int(after_season), end_season)
@@ -35,13 +31,7 @@ def get_nfl_stats(player_id, opponent_team_abbr=None, after_season=None):
             print(f"Fetching NFL data for season {season}...")
             
             # Get weekly stats for the season
-            weekly_stats = nfl.import_weekly_data([season], columns=[
-                'player_id', 'player_name', 'recent_team', 'opponent_team',
-                'week', 'season', 'position', 'fantasy_points', 'fantasy_points_ppr',
-                'receiving_yards', 'receiving_tds', 'receptions', 'targets',
-                'rushing_yards', 'rushing_tds', 'carries',
-                'passing_yards', 'passing_tds', 'completions', 'attempts', 'interceptions'
-            ])
+            weekly_stats = load_weekly_stats(season)
             
             # Filter for specific player
             player_stats = weekly_stats[weekly_stats['player_id'] == player_id]
@@ -263,6 +253,34 @@ def compare_nfl_stats(revenge_df, regular_df, position):
         'differences': differences
     }
 
+def count_wins_losses(games):
+    """Win-loss record for the team the player was on in each game. Ties count as neither."""
+    wins = 0
+    losses = 0
+    schedule = load_schedules()
+
+    for _, game in games.iterrows():
+        team, opponent = game['recent_team'], game['opponent_team']
+        result = schedule[
+            (schedule['season'] == game['season']) & (schedule['week'] == game['week']) &
+            (((schedule['home_team'] == team) & (schedule['away_team'] == opponent)) |
+             ((schedule['away_team'] == team) & (schedule['home_team'] == opponent)))
+        ]
+        if result.empty:
+            print(f"No result found for {team} vs {opponent}, week {game['week']}, season {game['season']}")
+            continue
+
+        row = result.iloc[0]
+        margin = row['home_score'] - row['away_score']
+        if row['away_team'] == team:
+            margin = -margin
+        if margin > 0:
+            wins += 1
+        elif margin < 0:
+            losses += 1
+
+    return wins, losses
+
 def calculate_nfl_revenge_record(player_id: str, former_team_abbr: str, after_season: int):
     """
     Calculate win-loss record for NFL revenge games starting from a specific season
@@ -279,44 +297,7 @@ def calculate_nfl_revenge_record(player_id: str, former_team_abbr: str, after_se
         if revenge_games.empty:
             return 0, 0, 0  # wins, losses, total_games
         
-        wins = 0
-        losses = 0
-        
-        for _, game in revenge_games.iterrows():
-            season = game['season']
-            week = game['week']
-            team = game['recent_team']
-            opponent = game['opponent_team']
-            
-            try:
-                # Get schedule data to determine win/loss
-                schedule = nfl.import_schedules([season])
-                game_result = schedule[
-                    ((schedule['home_team'] == team) & (schedule['away_team'] == opponent) & (schedule['week'] == week)) |
-                    ((schedule['away_team'] == team) & (schedule['home_team'] == opponent) & (schedule['week'] == week))
-                ]
-                
-                if not game_result.empty:
-                    game_row = game_result.iloc[0]
-                    if game_row['home_team'] == team:
-                        # Player's team was home
-                        if game_row['home_score'] > game_row['away_score']:
-                            wins += 1
-                        elif game_row['away_score'] > game_row['home_score']:
-                            losses += 1
-                        # Ties are ignored for now
-                    else:
-                        # Player's team was away
-                        if game_row['away_score'] > game_row['home_score']:
-                            wins += 1
-                        elif game_row['home_score'] > game_row['away_score']:
-                            losses += 1
-                        # Ties are ignored for now
-                            
-            except Exception as e:
-                print(f"Error getting game result for week {week}, season {season}: {e}")
-                continue
-        
+        wins, losses = count_wins_losses(revenge_games)
         total_games = wins + losses
         return wins, losses, total_games
         
@@ -343,55 +324,7 @@ def get_all_nfl_player_data(player_id: str, former_team_abbr: str, after_season:
         non_revenge_games = all_games[all_games['opponent_team'] != former_team_abbr]
         
         # Calculate win-loss record from revenge games
-        wins = 0
-        losses = 0
-        
-        if not revenge_games.empty:
-            # Group by season to minimize schedule API calls
-            seasons_to_check = revenge_games['season'].unique()
-            schedule_cache = {}
-            
-            for season in seasons_to_check:
-                try:
-                    schedule_cache[season] = nfl.import_schedules([season])
-                except Exception as e:
-                    print(f"Error fetching schedule for {season}: {e}")
-                    schedule_cache[season] = pd.DataFrame()
-            
-            # Calculate record
-            for _, game in revenge_games.iterrows():
-                season = game['season']
-                week = game['week']
-                team = game['recent_team']
-                opponent = game['opponent_team']
-                
-                if season not in schedule_cache or schedule_cache[season].empty:
-                    continue
-                
-                try:
-                    schedule = schedule_cache[season]
-                    game_result = schedule[
-                        ((schedule['home_team'] == team) & (schedule['away_team'] == opponent) & (schedule['week'] == week)) |
-                        ((schedule['away_team'] == team) & (schedule['home_team'] == opponent) & (schedule['week'] == week))
-                    ]
-                    
-                    if not game_result.empty:
-                        game_row = game_result.iloc[0]
-                        if game_row['home_team'] == team:
-                            if game_row['home_score'] > game_row['away_score']:
-                                wins += 1
-                            elif game_row['away_score'] > game_row['home_score']:
-                                losses += 1
-                        else:
-                            if game_row['away_score'] > game_row['home_score']:
-                                wins += 1
-                            elif game_row['home_score'] > game_row['away_score']:
-                                losses += 1
-                                
-                except Exception as e:
-                    print(f"Error processing game result: {e}")
-                    continue
-        
+        wins, losses = count_wins_losses(revenge_games)
         total_revenge_games = wins + losses
         return revenge_games, non_revenge_games, wins, losses, total_revenge_games
         

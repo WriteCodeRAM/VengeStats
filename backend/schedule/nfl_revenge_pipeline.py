@@ -5,28 +5,30 @@ from nfl_api.utils.player_stats import get_all_nfl_player_data
 
 def get_weekly_revenge_matchups(): 
 
-    # NFL 2026 Week 14: Full slate (Thu Dec 10 - Mon Dec 14, ET)
+    # NFL 2026 Week 15: Full slate (Thu Dec 17 - Mon Dec 21, ET)
     # Format: [away_team_id, home_team_id]  (IDs match ESPN/NFL Data Py)
-    # Teams on bye: DAL, ARI
+    # No teams on bye
     matchups = [
-        # Thursday Dec 10 (Thursday Night Football)
-        ["16", "17"],  # MIN @ NE
-        # Sunday Dec 13
-        ["12",  "4"],  # KC  @ CIN
-        ["1",   "5"],  # ATL @ CLE
-        ["10",  "8"],  # TEN @ DET
-        ["3",  "15"],  # CHI @ MIA
-        ["7",  "20"],  # DEN @ NYJ
-        ["11", "21"],  # IND @ PHI
-        ["34", "28"],  # HOU @ WSH
-        ["18", "29"],  # NO  @ CAR
-        ["27", "33"],  # TB  @ BAL
-        ["24", "13"],  # LAC @ LV
-        ["14", "25"],  # LAR @ SF
-        ["19", "26"],  # NYG @ SEA
-        ["2",   "9"],  # BUF @ GB  (Sunday Night Football)
-        # Monday Dec 14 (Monday Night Football)
-        ["23", "30"],  # PIT @ JAX
+        # Thursday Dec 17 (Thursday Night Football)
+        ["25", "24"],  # SF  @ LAC
+        # Saturday Dec 19
+        ["26", "21"],  # SEA @ PHI
+        ["3",   "2"],  # CHI @ BUF
+        # Sunday Dec 20
+        ["15",  "9"],  # MIA @ GB
+        ["11", "10"],  # IND @ TEN
+        ["5",  "19"],  # CLE @ NYG
+        ["33", "23"],  # BAL @ PIT
+        ["18", "27"],  # NO  @ TB
+        ["1",  "28"],  # ATL @ WSH
+        ["4",  "29"],  # CIN @ CAR
+        ["30", "34"],  # JAX @ HOU
+        ["20", "22"],  # NYJ @ ARI
+        ["7",  "13"],  # DEN @ LV
+        ["6",  "14"],  # DAL @ LAR
+        ["8",  "16"],  # DET @ MIN  (Sunday Night Football)
+        # Monday Dec 21 (Monday Night Football)
+        ["17", "12"],  # NE  @ KC
     ]
 
     revenge_players = get_nfl_revenge_games(matchups)

@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timedelta
 from nba_api.stats.static import players
 from db.queries.nba.teams import team_id_to_abbr
+from nba_utils.utils.espn_client import fetch_espn_json
 
 ESPN_GAMELOG_URL = "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{}/gamelog"
 ESPN_ROSTER_URL = "http://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/{}/roster"
@@ -64,9 +65,8 @@ def build_espn_athlete_id_map() -> dict:
     name_to_id = {}
     for internal_id, espn_team_id in TEAM_ID_TO_ESPN_ID.items():
         try:
-            r = requests.get(ESPN_ROSTER_URL.format(espn_team_id), timeout=15)
-            r.raise_for_status()
-            for athlete in r.json().get('athletes', []):
+            roster = fetch_espn_json(ESPN_ROSTER_URL.format(espn_team_id), attempts=2, timeout=15)
+            for athlete in roster.get('athletes', []):
                 full_name = athlete.get('displayName') or athlete.get('fullName', '')
                 athlete_id = athlete.get('id')
                 if full_name and athlete_id:

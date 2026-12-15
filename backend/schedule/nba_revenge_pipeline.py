@@ -6,20 +6,32 @@ from nba_utils.utils.data_fetcher import get_fair_comparison
 from nba_utils.utils.player_utils import search_player, build_espn_athlete_id_map, _norm
 from db.queries.nba.teams import team_id_to_abbr, team_id_to_full_name, team_full_name_to_id, get_current_team_id
 from db.queries.nba.players import get_total_games_played_for_team, get_player_career_history
-from typing import List
+from typing import List, Optional
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from schemas.revenge_types import EnrichedNBARevengePlayer
 
-def get_daily_revenge_matchups() -> List[EnrichedNBARevengePlayer]:
-    # Fetch today's NBA games live from ESPN.
-    # Falls back to Opening Night if the fetch returns nothing (e.g. rest days early in season).
+OFFSEASON_MONTHS = {7, 8, 9}
+
+# NBA 2026-27 Opening Night, shown only in the offseason to showcase the product
+OPENING_NIGHT = [
+    [2, 9],   # BOS @ DET
+    [23, 20], # PHI @ NYK
+    [21, 27], # OKC @ SAS
+]
+
+def get_nba_slate() -> List[List[int]]:
+    """Today's games from ESPN. Empty on an in-season day off; raises ESPNFetchError if ESPN is unreachable."""
     matchups = get_nba_schedule()
+    if not matchups and datetime.now(ZoneInfo("America/New_York")).month in OFFSEASON_MONTHS:
+        return OPENING_NIGHT
+    return matchups
+
+def get_daily_revenge_matchups(matchups: Optional[List[List[int]]] = None) -> List[EnrichedNBARevengePlayer]:
+    if matchups is None:
+        matchups = get_nba_slate()
     if not matchups:
-        # NBA 2026-27 Opening Night fallback — hardcoded for rest days / early season
-        matchups = [
-            [2, 9],   # BOS @ DET
-            [23, 20], # PHI @ NYK
-            [21, 27], # OKC @ SAS
-        ]
+        return []
 
     revenge_games = get_nba_revenge_games(matchups)
     updated_games = get_nba_injuries(revenge_games)

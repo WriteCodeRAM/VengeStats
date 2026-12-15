@@ -1,8 +1,7 @@
 from typing import List, Optional, Tuple
-import requests
 import datetime
 from zoneinfo import ZoneInfo
-from db.queries.nba.teams import teams
+from nba_utils.utils.espn_client import fetch_espn_json
 
 ESPN_NBA_SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 
@@ -17,16 +16,13 @@ ESPN_TEAM_ID_TO_INTERNAL = {
 }
 
 def get_nba_schedule(date: Optional[str] = None) -> List[List[int]]:
-    """Return NBA matchups for date (YYYYMMDD, default today ET) as [[away_internal_id, home_internal_id], ...]."""
+    """Return NBA matchups for date (YYYYMMDD, default today ET) as [[away_internal_id, home_internal_id], ...].
+
+    An empty list means no games that day. Raises ESPNFetchError if ESPN can't be reached.
+    """
     # Pin to today's ET date; ESPN's default scoreboard can still show last night's games after midnight
     date = date or datetime.datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
-    try:
-        resp = requests.get(ESPN_NBA_SCOREBOARD, params={"dates": date}, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-    except Exception as e:
-        print(f"Failed to fetch NBA schedule from ESPN: {e}")
-        return []
+    data = fetch_espn_json(ESPN_NBA_SCOREBOARD, params={"dates": date})
 
     matchups = []
     for event in data.get("events", []):

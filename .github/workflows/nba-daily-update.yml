@@ -93,15 +93,13 @@ jobs:
           CACHE_KEY: ${{ secrets.CACHE_KEY }}
         run: |
           API=https://vengestats-production.up.railway.app
-          TODAY=$(TZ=America/New_York date +%F)
-          slate() { curl -s --max-time 600 "$API/matchups" | python3 -c "import json,sys; print(json.load(sys.stdin).get('nba_slate_date'))"; }
-          if [ "$(slate)" != "$TODAY" ]; then
-            curl -s --fail --max-time 600 -X POST "$API/cron/refresh-cache/$CACHE_KEY"
+          cd backend
+          # Compares the actual games with ESPN, not just the date label
+          if ! python -m scripts.verify_nba_slate; then
+            curl -s --max-time 600 -X POST "$API/cron/refresh-cache/$CACHE_KEY"
             echo
+            python -m scripts.verify_nba_slate || { echo "::error::Production is not serving today's NBA slate"; exit 1; }
           fi
-          SLATE=$(slate)
-          echo "nba_slate_date=$SLATE, expected $TODAY"
-          [ "$SLATE" = "$TODAY" ] || { echo "::error::Production cache is not on today's slate"; exit 1; }
 
       - name: Post tweet draft to job summary
         if: always()

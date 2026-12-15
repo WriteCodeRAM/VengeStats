@@ -7,9 +7,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from schedule.nba_revenge_pipeline import get_daily_revenge_matchups
+from schedule.nba_revenge_pipeline import get_daily_revenge_matchups, get_nba_slate
 from schedule.nfl_revenge_pipeline import get_weekly_revenge_matchups
 from db.venge_data import convert_numpy_to_python
+from nba_utils.utils.espn_client import ESPNFetchError
 from nba_utils.utils.weekly_sync import run_db_sync
 
 app = FastAPI()
@@ -75,11 +76,32 @@ async def matchups():
         print("Returning cached matchups")
         return cached_matchups
 
+    # ESPN failed recently: keep serving the last good slate instead of rebuilding on every visit
+    if cached_matchups and get_from_cache("nba_retry_hold"):
+        return cached_matchups
+
+    return build_matchups(cached_matchups)
+
+def build_matchups(previous=None):
+    """Rebuild and cache all matchups. If ESPN is unreachable, keep the previous NBA slate under its own date."""
     print("Generating fresh matchups...")
+    previous = previous or {}
     
     # generate NBA matchups
-    nba_revenge_games = get_daily_revenge_matchups()
-    lightweight_nba_games = []
+    nba_error = None
+    nba_slate_date = datetime.now(ZoneInfo("America/New_York")).strftime("%Y-%m-%d")
+    try:
+        nba_slate = get_nba_slate()
+        nba_revenge_games = get_daily_revenge_matchups(nba_slate)
+        lightweight_nba_games = []
+    except ESPNFetchError as e:
+        print(f"NBA schedule unavailable, keeping previous slate: {e}")
+        nba_error = str(e)
+        nba_slate = previous.get("nba_slate", [])
+        nba_slate_date = previous.get("nba_slate_date")
+        nba_revenge_games = []
+        lightweight_nba_games = previous.get("nba_revenge_matchups", [])
+        set_in_cache("nba_retry_hold", True, 600)
     
     for player in nba_revenge_games:
         lightweight_nba_games.append({
@@ -125,7 +147,9 @@ async def matchups():
         set_in_cache(f"nfl_player_{player['player_id']}", cleaned_player, 604800)
 
     matchups_data = {
-        "nba_slate_date": today_et,
+        "nba_slate_date": nba_slate_date,
+        "nba_slate": nba_slate,
+        "nba_error": nba_error,
         "nba_revenge_matchups": lightweight_nba_games,
         "nfl_revenge_matchups": lightweight_nfl_games
     }
@@ -191,13 +215,11 @@ async def cron_refresh(cache_key: str):
     if not expected_key or cache_key != expected_key:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-    # Clear redis cache
-    client = get_redis_client()
-    if client:
-        client.flushall()
+    # Rebuild over the existing cache rather than flushing it, so a failed rebuild can't lose the last good slate
+    result = build_matchups(get_from_cache("all_matchups"))
 
-    # Rebuild matchups
-    result = await matchups()
+    if result["nba_error"]:
+        raise HTTPException(status_code=502, detail=f"NBA schedule fetch failed: {result['nba_error']}")
 
     return {
         "status": "success",

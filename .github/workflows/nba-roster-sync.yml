@@ -1,0 +1,37 @@
+name: NBA Roster Sync (manual)
+
+# One-off: syncs all 30 NBA rosters in the production DB with ESPN. Railway is blocked by ESPN, so this runs here.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Write the changes (unchecked = dry run)'
+        type: boolean
+        default: false
+
+jobs:
+  nba-roster-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+
+      - name: Sync rosters
+        env:
+          DATABASE_URL: ${{ secrets.RAILWAY_DATABASE_URL }}
+        run: |
+          cd backend
+          python -m scripts.nba_roster_sync ${{ inputs.apply && '--apply' || '' }} | tee /tmp/sync.txt
+          { echo '```'; cat /tmp/sync.txt; echo '```'; } >> $GITHUB_STEP_SUMMARY

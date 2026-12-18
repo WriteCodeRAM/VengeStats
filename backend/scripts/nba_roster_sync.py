@@ -83,9 +83,9 @@ def apply_changes(cur, moved, off_roster, new, today):
         cur.execute(
             """UPDATE nba_players
                SET current_team_id = %s,
-                   prev_team_id = CASE WHEN %s = %s THEN prev_team_id ELSE %s END
+                   prev_team_id = CASE WHEN COALESCE(%s, %s) = %s THEN prev_team_id ELSE %s END
                WHERE id = %s""",
-            (new_team, old_team, FREE_AGENCY, old_team, pid),
+            (new_team, old_team, FREE_AGENCY, FREE_AGENCY, old_team, pid),
         )
         close_current_stints(cur, pid)
         add_current_stint(cur, pid, new_team, today)

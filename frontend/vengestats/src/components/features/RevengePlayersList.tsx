@@ -97,7 +97,7 @@ export function RevengePlayersList() {
           nflPlayers.length > 1 || nflPlayers.length == 0
             ? "matchups"
             : "matchup"
-        } in Week 15`}
+        } in Week 16`}
         players={nflPlayers}
       />
     </div>
